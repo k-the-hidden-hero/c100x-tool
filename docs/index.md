@@ -1,5 +1,10 @@
 # Quick Start
 
+!!! danger "USE ENTIRELY AT YOUR OWN RISK — NO WARRANTY, NO LIABILITY"
+    This tool writes directly to raw FAT16 USB gadget block devices, remounts your intercom's root filesystem read-write, and modifies boot scripts (`/etc/init.d/bt_daemon-apps.sh`) and Dropbear configuration (`/etc/default/dropbear`).
+
+    **If you brick your BTicino Classe 100X intercom, void your warranty, lose cloud connectivity, or permanently break the device, you are completely on your own.** The authors and contributors take **zero responsibility** for damaged hardware, data loss, or bricked devices. Proceed only on hardware you own and are prepared to risk.
+
 `c100x` restores persistent, key-only Dropbear SSH access on owned BTicino Classe 100X intercoms without leaving helper scripts on the device. It uses only the Python 3.9+ standard library and runs as either `python3 c100x.py` or `python3 -m c100x`.
 
 ## Prerequisites

@@ -1,5 +1,12 @@
 # c100x — Persistent Key-Only SSH for BTicino Classe 100X
 
+> [!CAUTION]
+> **USE ENTIRELY AT YOUR OWN RISK — NO WARRANTY, NO LIABILITY**
+>
+> This tool writes to raw FAT16 gadget block devices, remounts your intercom's root filesystem read-write, and modifies boot scripts (`/etc/init.d/bt_daemon-apps.sh`) and SSH configuration (`/etc/default/dropbear`).
+>
+> **If you brick your BTicino Classe 100X intercom, void your warranty, lose cloud/Netatmo connectivity, or render the device permanently unusable, that is 100% your own responsibility.** The authors and contributors accept **zero liability** for any damage, data loss, or bricked hardware. Only proceed on hardware you own and are willing to risk.
+
 A zero-dependency Python stdlib package (`c100x/`, runnable via `python3 c100x.py` or `python3 -m c100x`) with static, `shellcheck`-clean POSIX shell assets (`c100x/scripts/*.sh`) to restore persistent, key-only Dropbear SSH access on owned BTicino Classe 100X video intercoms without leaving helper scripts on the device.
 
 ## What It Does
