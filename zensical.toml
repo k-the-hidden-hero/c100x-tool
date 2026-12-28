@@ -1,12 +1,12 @@
 [project]
 site_name = "c100x"
-site_url = "https://thekoma.github.io/c100x-tool/"
+site_url = "https://k-the-hidden-hero.github.io/c100x-tool/"
 site_description = "Persistent key-only Dropbear SSH provisioning tool for BTicino Classe 100X."
 site_author = "c100x Contributors"
 copyright = "Copyright &copy; 2026 c100x Contributors — MIT License"
 
-repo_url = "https://github.com/thekoma/c100x-tool"
-repo_name = "thekoma/c100x-tool"
+repo_url = "https://github.com/k-the-hidden-hero/c100x-tool"
+repo_name = "k-the-hidden-hero/c100x-tool"
 edit_uri = "edit/main/docs/"
 
 docs_dir = "docs"
