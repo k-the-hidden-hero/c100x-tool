@@ -121,6 +121,18 @@ Every subcommand supports `--json` (either before or after the subcommand); muta
 - **Unverified firmware error**: Run `python3 c100x.py diagnose` first. If all structural checks pass, you may explicitly opt in with `--allow-unverified`.
 - **Restore FAT16 volume**: If needed, write the raw backup from `./backups/c100x-usbkey-*.img` back to the `C100X` device with `dd`.
 
+## Documentation
+
+Full documentation (Quick Start, Core Concepts, Provisioning & Recovery Guide, and complete CLI / Script / Exit Code Reference) lives in `docs/` and is built with [Zensical](https://zensical.org/):
+
+```bash
+# Live local preview
+uvx zensical serve
+
+# Static build into ./site
+uvx zensical build
+```
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).

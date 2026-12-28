@@ -16,6 +16,10 @@ backups/
 *.key
 *.pub
 
+# Documentation build output (Zensical)
+site/
+.cache/
+
 # OS / editor artifacts
 .DS_Store
 Thumbs.db
