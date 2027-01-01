@@ -47,6 +47,14 @@ REAL_LIB_SONAME = "libapplogger_real.so.1"
 VERIFIED_FIRMWARE_VERSIONS: tuple[str, ...] = ("2.03.11", "2.03.15")
 KNOWN_APPLOGGER_SHA256_PREFIX = "d83ce75f"
 
+# glibc ceiling of the target device. Firmware 2.03.11/2.03.15 ship glibc 2.33
+# (the stock libapplogger_real.so.1 itself imports at most GLIBC_2.33). A wrapper
+# that imports a newer versioned symbol fails to load: bt_daemon never starts, the
+# watchdog is never serviced, and the unit soft-bricks into a ~20-30s boot loop.
+# The classic trigger is building on a rolling-release host (recent glibc + a GCC
+# defaulting to a C2x/C23 standard), where atoi/strtol bind to __isoc23_*@GLIBC_2.38.
+DEVICE_GLIBC_MAX: tuple[int, int] = (2, 33)
+
 # Consistent CLI exit codes
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -67,6 +75,8 @@ SSH_PUBKEY_RE = re.compile(
 # Lookaround prevents matching 3 octets of an IPv4 address like 192.168.129.1.
 FW_VERSION_RE = re.compile(r"(?<![\d.])(\d+\.\d{1,3}\.\d+)(?![\d.])")
 DEVICE_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
+# Versioned-symbol requirement token as stored in .dynstr (e.g. "GLIBC_2.38").
+GLIBC_VERSION_RE = re.compile(r"^GLIBC_(\d+)\.(\d+)(?:\.(\d+))?$")
 DOCKER_IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")
 SAFE_HOST_USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@%-]*$")
 
@@ -167,6 +177,23 @@ def normalize_fw_version(version: str) -> str:
         if len(parts[1]) > 2 and parts[1].startswith("0"):
             return f"{parts[0]}.{int(parts[1]):02d}.{parts[2]}"
     return cleaned
+
+
+def parse_glibc_version(token: str) -> tuple[int, int] | None:
+    """Parse a ``GLIBC_x.y[.z]`` symbol-version token into a ``(major, minor)`` tuple.
+
+    Returns ``None`` for anything that is not a GLIBC version token, so callers can
+    filter a dynamic string table without pre-classifying its entries.
+    """
+    match = GLIBC_VERSION_RE.match(token.strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)))
+
+
+def format_glibc_version(version: tuple[int, int]) -> str:
+    """Render a ``(major, minor)`` glibc version as ``GLIBC_x.y`` for messages."""
+    return f"GLIBC_{version[0]}.{version[1]}"
 
 
 def validate_device_path(path: str, name: str = "extra_dir") -> str:

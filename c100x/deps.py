@@ -186,22 +186,16 @@ def _check_build_toolchain(
             install_hints={} if path else {builder: _os_hints(builder, sys_name)},
         )
 
-    # auto: (aarch64-linux-gnu-gcc + patchelf) OR docker OR podman
-    if gcc and patchelf:
-        return DependencyCheckItem(
-            name="build-toolchain",
-            required=True,
-            satisfied=True,
-            found={"aarch64-linux-gnu-gcc": gcc, "patchelf": patchelf},
-            note="Using native aarch64 cross-compiler + patchelf",
-        )
+    # auto prefers a container build (pinned, device-compatible glibc) over the host
+    # cross-compiler, whose glibc on a rolling-release distro can be too new for the
+    # device. Order: docker -> podman -> native cross. Mirrors payload.detect_builder.
     if docker:
         return DependencyCheckItem(
             name="build-toolchain",
             required=True,
             satisfied=True,
             found={"docker": docker},
-            note="Using Docker container build",
+            note="Using Docker container build (pinned glibc)",
         )
     if podman:
         return DependencyCheckItem(
@@ -209,7 +203,15 @@ def _check_build_toolchain(
             required=True,
             satisfied=True,
             found={"podman": podman},
-            note="Using Podman container build",
+            note="Using Podman container build (pinned glibc)",
+        )
+    if gcc and patchelf:
+        return DependencyCheckItem(
+            name="build-toolchain",
+            required=True,
+            satisfied=True,
+            found={"aarch64-linux-gnu-gcc": gcc, "patchelf": patchelf},
+            note="Using native aarch64 cross-compiler + patchelf",
         )
 
     missing = ["docker", "podman", "aarch64-linux-gnu-gcc", "patchelf"]

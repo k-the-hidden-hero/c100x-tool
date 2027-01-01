@@ -12,11 +12,13 @@ import unittest
 from pathlib import Path
 
 from c100x.config import (
+    DEVICE_GLIBC_MAX,
     PayloadError,
     REAL_LIB_SONAME,
     UsageError,
     WRAPPER_SONAME,
     normalize_fw_version,
+    parse_glibc_version,
 )
 from c100x.deps import DependencyError
 from c100x.elf import (
@@ -51,8 +53,14 @@ def _make_minimal_elf64(
     vaddr_base: int = 0,
     is_pie_flag: bool = False,
     with_pt_interp: bool = False,
+    glibc_versions: list[str] | None = None,
 ) -> bytes:
-    """Construct a valid minimal ELF64 LE binary with PT_LOAD + PT_DYNAMIC."""
+    """Construct a valid minimal ELF64 LE binary with PT_LOAD + PT_DYNAMIC.
+
+    ``glibc_versions`` tokens (e.g. ``["GLIBC_2.17", "GLIBC_2.38"]``) are appended to
+    the dynamic string table the way real verneed version names live in ``.dynstr``,
+    so the inspector's ``GLIBC_*`` scan can pick them up.
+    """
     strtab = bytearray(b"\x00")
     soname_off: int | None = None
     needed_offs: list[int] = []
@@ -63,6 +71,8 @@ def _make_minimal_elf64(
     for lib in needed or []:
         needed_offs.append(len(strtab))
         strtab.extend(lib.encode("ascii") + b"\x00")
+    for token in glibc_versions or []:
+        strtab.extend(token.encode("ascii") + b"\x00")
 
     ehdr_size = 64
     phdr_size = 56
@@ -157,6 +167,35 @@ class TestElf64Inspector(unittest.TestCase):
             self.assertTrue(info.is_aarch64_shared)
             self.assertEqual(info.soname, WRAPPER_SONAME)
             self.assertEqual(info.needed, [REAL_LIB_SONAME, "libc.so.6"])
+
+    def test_parse_glibc_version_parses_and_rejects(self) -> None:
+        self.assertEqual(parse_glibc_version("GLIBC_2.38"), (2, 38))
+        self.assertEqual(parse_glibc_version("GLIBC_2.33.1"), (2, 33))
+        self.assertIsNone(parse_glibc_version("libc.so.6"))
+        self.assertIsNone(parse_glibc_version("GCC_3.0"))
+
+    def test_inspect_elf64_extracts_required_glibc_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / WRAPPER_SONAME
+            lib.write_bytes(
+                _make_minimal_elf64(
+                    soname=WRAPPER_SONAME,
+                    needed=["libc.so.6"],
+                    glibc_versions=["GLIBC_2.17", "GLIBC_2.33", "GLIBC_2.17"],
+                )
+            )
+            info = inspect_elf64(lib)
+            self.assertIn("GLIBC_2.33", info.glibc_versions)
+            self.assertEqual(info.glibc_versions.count("GLIBC_2.17"), 1)  # deduplicated
+            self.assertEqual(info.max_glibc, (2, 33))
+            self.assertEqual(info.to_dict()["max_glibc"], [2, 33])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / WRAPPER_SONAME
+            lib.write_bytes(_make_minimal_elf64(soname=WRAPPER_SONAME))
+            info = inspect_elf64(lib)
+            self.assertEqual(info.glibc_versions, [])
+            self.assertIsNone(info.max_glibc)
 
     def test_inspect_elf64_rejects_pie_executables_as_shared_libs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -303,6 +342,66 @@ class TestPayloadVerificationAndBuild(unittest.TestCase):
             self.assertTrue((out_dir / WRAPPER_SONAME).is_file())
             self.assertTrue((out_dir / REAL_LIB_SONAME).is_file())
             self.assertIn(["docker", "rm", "deadbeef1234"], calls)
+
+    def test_verify_payload_dir_rejects_wrapper_needing_newer_glibc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp)
+            (pdir / WRAPPER_SONAME).write_bytes(
+                _make_minimal_elf64(
+                    soname=WRAPPER_SONAME,
+                    needed=[REAL_LIB_SONAME, "libc.so.6"],
+                    glibc_versions=["GLIBC_2.17", "GLIBC_2.38"],
+                )
+            )
+            (pdir / REAL_LIB_SONAME).write_bytes(_make_minimal_elf64(soname=REAL_LIB_SONAME))
+            with self.assertRaises(PayloadError) as ctx:
+                verify_payload_dir(pdir)
+            self.assertIn("GLIBC_2.38", str(ctx.exception))
+
+    def test_verify_payload_dir_accepts_wrapper_at_device_glibc_ceiling(self) -> None:
+        ceiling = f"GLIBC_{DEVICE_GLIBC_MAX[0]}.{DEVICE_GLIBC_MAX[1]}"
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp)
+            (pdir / WRAPPER_SONAME).write_bytes(
+                _make_minimal_elf64(
+                    soname=WRAPPER_SONAME,
+                    needed=[REAL_LIB_SONAME, "libc.so.6"],
+                    glibc_versions=["GLIBC_2.17", ceiling],
+                )
+            )
+            (pdir / REAL_LIB_SONAME).write_bytes(_make_minimal_elf64(soname=REAL_LIB_SONAME))
+            wrapper_info, _ = verify_payload_dir(pdir)
+            self.assertEqual(wrapper_info.max_glibc, DEVICE_GLIBC_MAX)
+
+    def test_cross_build_pins_c_standard_to_gnu11(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            orig = Path(tmp) / "libapplogger.so.1.0.0"
+            orig.write_bytes(_make_minimal_elf64(soname=WRAPPER_SONAME))
+            custom_src = Path(tmp) / "src"
+            custom_src.mkdir()
+            (custom_src / "libapplogger_diag.c").write_text("/* c */", encoding="utf-8")
+            res = build_payload(
+                original_lib=orig,
+                output_dir=Path(tmp) / "out",
+                src_dir=custom_src,
+                builder="cross",
+                dry_run=True,
+            )
+            gcc_cmds = [c for c in res["commands"] if c and c[0] == "aarch64-linux-gnu-gcc"]
+            self.assertTrue(gcc_cmds, "expected a gcc command in the cross dry-run")
+            self.assertIn("-std=gnu11", gcc_cmds[0])
+
+    def test_detect_builder_auto_prefers_container_over_cross(self) -> None:
+        # Docker wins over an available host cross-compiler in auto mode.
+        self.assertEqual(detect_builder("auto", which=lambda t: f"/usr/bin/{t}"), "docker")
+        # Podman is next when docker is absent.
+        no_docker = lambda t: None if t == "docker" else f"/usr/bin/{t}"
+        self.assertEqual(detect_builder("auto", which=no_docker), "podman")
+        # Cross is the fallback when no container runtime exists.
+        cross_only = lambda t: f"/usr/bin/{t}" if t in ("aarch64-linux-gnu-gcc", "patchelf") else None
+        self.assertEqual(detect_builder("auto", which=cross_only), "cross")
+        # An explicit cross request still uses the host toolchain even if docker exists.
+        self.assertEqual(detect_builder("cross", which=lambda t: f"/usr/bin/{t}"), "cross")
 
     def test_detect_builder_missing_raises_dependency_error(self) -> None:
         with self.assertRaises(DependencyError):

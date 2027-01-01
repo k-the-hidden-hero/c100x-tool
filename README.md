@@ -11,7 +11,7 @@ A zero-dependency Python stdlib package (`c100x/`, runnable via `python3 c100x.p
 
 ## What It Does
 
-1. **Builds** the temporary AArch64 diagnostic wrapper (`libapplogger.so.1`, bound strictly to `usb0`) from the C source, Dockerfile, and shared Makefile in `payload_src/` using either a native cross-compiler (`aarch64-linux-gnu-gcc` + `patchelf`) or Docker/Podman on the fly.
+1. **Builds** the temporary AArch64 diagnostic wrapper (`libapplogger.so.1`, bound strictly to `usb0`) from the C source, Dockerfile, and shared Makefile in `payload_src/` — by default a pinned Docker/Podman image (device-compatible glibc), falling back to a native cross-compiler (`aarch64-linux-gnu-gcc` + `patchelf`). The build refuses any wrapper that requires a glibc newer than the device's `GLIBC_2.33`.
 2. **Deploys** the payload to the intercom's rear mini-USB FAT16 gadget volume (`C100X`) with device-size/filesystem safety guardrails, an automatic atomic raw backup (0600), and a safe unmount -> backup -> mount -> copy -> `fsck` -> flush/eject sequence.
 3. **Provisions** persistent key-only Dropbear SSH (`-s`, RSA-2048 + Ed25519 host keys stored on `/home/bticino/cfg/extra/dropbear`, StrictModes permissions, atomic temp-file + `sync` + rename writes, marker-delimited boot hook in `/etc/init.d/bt_daemon-apps.sh`), verifies root SSH login (pinning newly generated host keys), stops the diagnostic listener, and cleans `usbkey_dir/lib` so the intercom returns to **Full Ops** mode.
 

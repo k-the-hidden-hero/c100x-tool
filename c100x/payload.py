@@ -16,11 +16,13 @@ from c100x.config import (
     CommandRunner,
     DEFAULT_DIAG_PORT,
     DEFAULT_PAYLOAD_SRC_DIR,
+    DEVICE_GLIBC_MAX,
     KNOWN_APPLOGGER_SHA256_PREFIX,
     PayloadError,
     REAL_LIB_SONAME,
     UsageError,
     WRAPPER_SONAME,
+    format_glibc_version,
     run_cmd,
     validate_docker_image,
     validate_port,
@@ -101,20 +103,40 @@ def verify_payload_dir(payload_dir: Path) -> tuple[ElfInfo, ElfInfo]:
             f"{real_lib} has DT_SONAME={real_info.soname!r} "
             f"(expected {REAL_LIB_SONAME!r}; patch with patchelf --set-soname)"
         )
+
+    # The wrapper is the only artifact we compile, so it is the only one that can
+    # acquire a too-new glibc requirement from the build host. Reject it before it
+    # ever reaches the device: a GLIBC_2.38 import stops bt_daemon from starting and
+    # soft-bricks the unit into a boot loop.
+    max_glibc = wrapper_info.max_glibc
+    if max_glibc is not None and max_glibc > DEVICE_GLIBC_MAX:
+        raise PayloadError(
+            f"{wrapper} requires {format_glibc_version(max_glibc)} but the device "
+            f"firmware ships {format_glibc_version(DEVICE_GLIBC_MAX)}. Loading it would "
+            "stop bt_daemon from starting and soft-brick the unit into a boot loop. "
+            "Rebuild with the pinned container image ('--builder docker'), or pass "
+            "-std=gnu11 so atoi/strtol do not bind to __isoc23_*@GLIBC_2.38."
+        )
     return wrapper_info, real_info
 
 
 def detect_builder(preferred: str = "auto", *, which: WhichFn = shutil.which) -> str:
-    """Detect available payload build backend ('cross', 'docker', or 'podman')."""
+    """Detect available payload build backend ('cross', 'docker', or 'podman').
+
+    In ``auto`` mode a container builder is preferred over the host cross-compiler:
+    the pinned Debian image has a known, device-compatible glibc, whereas a host
+    toolchain on a rolling-release distro can silently inject a too-new glibc
+    requirement. An explicit ``--builder cross`` still uses the host toolchain.
+    """
     if preferred not in ("auto", "cross", "docker", "podman"):
         raise UsageError(f"Unsupported builder: {preferred!r}")
 
-    if preferred in ("auto", "cross") and which("aarch64-linux-gnu-gcc") and which("patchelf"):
-        return "cross"
     if preferred in ("auto", "docker") and which("docker"):
         return "docker"
     if preferred in ("auto", "podman") and which("podman"):
         return "podman"
+    if preferred in ("auto", "cross") and which("aarch64-linux-gnu-gcc") and which("patchelf"):
+        return "cross"
 
     require_dependencies("build", builder=preferred, which=which)
     raise PayloadError("No payload builder available.")
@@ -133,6 +155,9 @@ def _cross_commands(
         "-shared",
         "-fPIC",
         "-O2",
+        # Pin the C standard: a GCC defaulting to C2x/C23 rebinds atoi/strtol to
+        # __isoc23_*@GLIBC_2.38, which the device's glibc 2.33 cannot resolve.
+        "-std=gnu11",
         "-Wall",
         "-Wextra",
         f"-DDIAG_PORT={diag_port}",

@@ -32,6 +32,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdint.h>
@@ -82,6 +83,29 @@ static void redirect_stdio_to_devnull(void)
         close(dn);
 }
 
+/*
+ * Parse a bounded non-negative decimal (a /proc/self/fd entry name) without libc.
+ * atoi()/strtol() are deliberately avoided: when this wrapper is built against a
+ * recent glibc with a GCC defaulting to C2x/C23, those calls are redirected to
+ * __isoc23_*@GLIBC_2.38, which the device's glibc 2.33 cannot resolve. Returns -1
+ * on a non-digit or on overflow, which the caller treats as "not a real fd".
+ */
+static int parse_small_uint(const char *s)
+{
+    if (s == NULL || *s == '\0')
+        return -1;
+    int value = 0;
+    for (const char *p = s; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9')
+            return -1;
+        int digit = *p - '0';
+        if (value > (INT_MAX - digit) / 10)
+            return -1;
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
 static void close_inherited_fds(void)
 {
     DIR *dir = opendir("/proc/self/fd");
@@ -91,7 +115,7 @@ static void close_inherited_fds(void)
         while ((ent = readdir(dir)) != NULL) {
             if (ent->d_name[0] < '0' || ent->d_name[0] > '9')
                 continue;
-            int fd = atoi(ent->d_name);
+            int fd = parse_small_uint(ent->d_name);
             if (fd > STDERR_FILENO && fd != dir_fd)
                 close(fd);
         }
