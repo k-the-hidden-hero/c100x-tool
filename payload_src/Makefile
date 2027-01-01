@@ -21,7 +21,7 @@ patch:
 	$(PATCHELF) --set-soname libapplogger_real.so.1 "$(REAL_LIB)"
 
 wrapper:
-	$(CC) -shared -fPIC -O2 -Wall -Wextra \
+	$(CC) -shared -fPIC -O2 -std=gnu11 -Wall -Wextra \
 		"-DDIAG_PORT=$(DIAG_PORT)" \
 		-o "$(WRAPPER_LIB)" "$(SRC_C)" \
 		"-L$(WORKDIR)" -Wl,--no-as-needed -l:libapplogger_real.so.1 \

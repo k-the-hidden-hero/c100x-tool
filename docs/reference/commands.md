@@ -45,9 +45,9 @@ python3 c100x.py build \
 | `--source-c` | path | `None` | Override path to wrapper C source instead of `<src-dir>/libapplogger_diag.c`. |
 | `--src-dir` | path | `payload_src/` | Directory containing `libapplogger_diag.c`, `Dockerfile`, and `Makefile`. Only files needed by the selected `--builder` are required (`Dockerfile` is skipped for `cross`). |
 | `--diag-port` | int | `50003` | TCP port compiled into `libapplogger.so.1` via `-DDIAG_PORT=<PORT>` (`1..65535`). |
-| `--builder` | choice | `auto` | Build backend: `auto` (prefers native `cross`, then `docker`, then `podman`), `cross` (`aarch64-linux-gnu-gcc` + `patchelf`), `docker`, or `podman`. |
+| `--builder` | choice | `auto` | Build backend: `auto` (prefers `docker`, then `podman`, then native `cross`), `cross` (`aarch64-linux-gnu-gcc` + `patchelf`), `docker`, or `podman`. A container build is preferred because its pinned image has a device-compatible glibc; a host cross-compiler on a rolling-release distro can link the wrapper against a newer glibc. |
 | `--docker-image` | string | `c100x-builder:local` | Container image tag used by `docker`/`podman` builds (validated against `^[A-Za-z0-9][A-Za-z0-9._/:@-]*$`). |
-| `--verify-only` | flag | `false` | Skip compilation and only run pure-Python ELF64 verification (`DT_SONAME`, `DT_NEEDED`, AArch64 shared-object, non-PIE) on existing files in `--output-dir`. |
+| `--verify-only` | flag | `false` | Skip compilation and only run pure-Python ELF64 verification (`DT_SONAME`, `DT_NEEDED`, AArch64 shared-object, non-PIE, and a glibc ceiling of `GLIBC_2.33`) on existing files in `--output-dir`. |
 | `--dry-run` | flag | `false` | Validate inputs and print the exact commands for the chosen `--builder` without compiling. |
 | `--json` | flag | `false` | Emit JSON result (`ok`, `builder`, `output_dir`, `wrapper`, `real_lib`, `warnings`). |
 

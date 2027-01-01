@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from c100x.config import JsonModel, PayloadError
+from c100x.config import JsonModel, PayloadError, parse_glibc_version
 
 # ELF64 constants
 EM_AARCH64 = 183
@@ -45,6 +45,7 @@ class ElfInfo(JsonModel):
     is_pie: bool = False
     ei_class: int = 2
     ei_data: int = 1
+    glibc_versions: list[str] = field(default_factory=list)
 
     @property
     def is_aarch64_shared(self) -> bool:
@@ -55,8 +56,39 @@ class ElfInfo(JsonModel):
             and not self.is_pie
         )
 
+    @property
+    def max_glibc(self) -> tuple[int, int] | None:
+        """Highest ``GLIBC_x.y`` symbol version this binary requires, or ``None``."""
+        parsed = [v for v in (parse_glibc_version(t) for t in self.glibc_versions) if v]
+        return max(parsed) if parsed else None
+
     def _json_extra(self) -> dict[str, Any]:
-        return {"is_aarch64_shared": self.is_aarch64_shared}
+        return {
+            "is_aarch64_shared": self.is_aarch64_shared,
+            "max_glibc": list(self.max_glibc) if self.max_glibc else None,
+        }
+
+
+def _scan_glibc_versions(data: bytes, strtab_off: int | None, strsz: int) -> list[str]:
+    """Collect unique ``GLIBC_x.y`` version tokens present in the dynamic string table.
+
+    Versioned-symbol requirements (from ``.gnu.version_r``) store their version names
+    in ``.dynstr``, which is the same table ``DT_STRTAB`` points to. Scanning its
+    NUL-delimited entries avoids a full verneed walk while still catching every
+    ``GLIBC_*`` a binary needs -- e.g. the ``GLIBC_2.38`` pulled in by ``__isoc23_*``
+    bindings when built against a recent glibc. Order is preserved, duplicates dropped.
+    """
+    if strtab_off is None or strtab_off < 0 or strtab_off >= len(data):
+        return []
+    end = min(len(data), strtab_off + strsz) if strsz else len(data)
+    seen: dict[str, None] = {}
+    for raw in data[strtab_off:end].split(b"\x00"):
+        if not raw.startswith(b"GLIBC_"):
+            continue
+        token = raw.decode("ascii", errors="replace")
+        if parse_glibc_version(token) is not None:
+            seen.setdefault(token, None)
+    return list(seen)
 
 
 def _parse_dynamic_entries(data: bytes, offset: int, size: int) -> list[tuple[int, int]]:
@@ -195,6 +227,7 @@ def inspect_elf64(path: Path) -> ElfInfo:
 
     soname = read_cstr(soname_offset) if soname_offset is not None else None
     needed = [read_cstr(off) for off in needed_offsets]
+    glibc_versions = _scan_glibc_versions(data, strtab_off, strsz)
 
     return ElfInfo(
         path=str(path),
@@ -207,4 +240,5 @@ def inspect_elf64(path: Path) -> ElfInfo:
         is_pie=is_pie,
         ei_class=ei_class,
         ei_data=ei_data,
+        glibc_versions=glibc_versions,
     )
