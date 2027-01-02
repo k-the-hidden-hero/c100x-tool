@@ -19,6 +19,7 @@ nav = [
   ] },
   { "Guides" = [
     { "Provisioning & Recovery" = "guides/provisioning.md" },
+    { "VM Testing" = "guides/vm-testing.md" },
   ] },
   { "Reference" = [
     "reference/index.md",

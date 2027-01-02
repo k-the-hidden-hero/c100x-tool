@@ -34,7 +34,7 @@ To bootstrap SSH without modifying firmware images, [`build`](../reference/comma
 - `libapplogger.so.1`: a tiny C constructor wrapper (`payload_src/libapplogger_diag.c`) linked with `-Wl,--no-as-needed -l:libapplogger_real.so.1` so `BIND_NOW` processes still resolve every stock logger symbol.
 
 !!! warning "glibc ceiling (`GLIBC_2.33`)"
-    The verified firmware ships glibc 2.33, so the wrapper must not import a newer versioned symbol — otherwise `bt_daemon` fails to load it and the unit soft-bricks into a boot loop. The wrapper is compiled with `-std=gnu11` (to keep `atoi`/`strtol` off the `__isoc23_*@GLIBC_2.38` symbols that a recent host toolchain would otherwise emit), `auto` prefers the pinned container build, and [`build`](../reference/commands.md#build) rejects any wrapper whose maximum required glibc exceeds `GLIBC_2.33`.
+    The verified firmware ships glibc 2.33, so the wrapper must not import a newer versioned symbol — otherwise `bt_daemon` fails to load it and the unit soft-bricks into a boot loop. The wrapper is compiled with `-std=gnu11` (to keep `atoi`/`strtol` off the `__isoc23_*@GLIBC_2.38` symbols that a recent host toolchain would otherwise emit), `auto` prefers the pinned container build, and [`build`](../reference/commands.md#build) rejects any wrapper whose maximum required glibc exceeds `GLIBC_2.33`. Validated end-to-end on an emulated 2.03.15 device (glibc 2.33): see the [VM Testing Guide](../guides/vm-testing.md).
 
 When `bt_daemon` or `fac.sh` loads `libapplogger.so.1`, its `static` constructor double-forks a single-instance daemon (guarded by `/var/run/.c100x-diag.lock` and recorded in `/var/run/c100x-diag.pid`) listening on TCP `50003` (`DIAG_PORT`):
 

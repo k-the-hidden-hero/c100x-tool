@@ -60,3 +60,4 @@ ssh -i ~/.ssh/c100x_ed25519 root@192.168.129.1
 - Understand the device layout, operating modes, transports, and safety invariants in [Core Concepts](learn/concepts.md).
 - Look up every subcommand flag, default, and interaction in the [CLI Reference](reference/index.md).
 - Walk through manual step-by-step recovery, dry-run previews, and troubleshooting in [Provisioning & Recovery](guides/provisioning.md).
+- Validate the whole flow without hardware in [VM Testing](guides/vm-testing.md).
